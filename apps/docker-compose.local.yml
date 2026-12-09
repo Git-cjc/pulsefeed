@@ -1,0 +1,8 @@
+services:
+  mysql:
+    ports: !override
+      - "3308:3306"
+
+  redis:
+    ports: !override
+      - "6380:6379"

@@ -1,0 +1,500 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pulsefeed
+---
+# Create the pulsefeed-runtime-secrets Secret out of band before applying this file.
+# apps/k8s-runtime-secrets.example.yaml documents the required keys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulsefeed-config
+  namespace: pulsefeed
+data:
+  api-config.yaml: |
+    port: 8080
+    jwt:
+      secret: ""
+      access_ttl: "15m"
+
+    internal:
+      token: ""
+
+    database:
+      host: "mysql"
+      port: 3306
+      user: "root"
+      password: ""
+      name: "PulseFeed"
+
+    redis:
+      addr: "redis:6379"
+      password: ""
+      db: 0
+
+    rabbitmq:
+      url: ""
+      interaction_exchange: "pulsefeed.interaction"
+      action_changed_queue: "pulsefeed.interaction.action_changed"
+      action_changed_routing: "interaction.action_changed"
+      video_exchange: "pulsefeed.video"
+      video_published_queue: "pulsefeed.video.published"
+      video_embedding_queue: "pulsefeed.video.embedding"
+      video_published_routing: "video.published"
+      exposure_exchange: "pulsefeed.exposure"
+      view_event_recorded_queue: "pulsefeed.exposure.view_event_recorded"
+      view_event_recorded_routing: "exposure.view_event_recorded"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-data
+  namespace: pulsefeed
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: pulsefeed
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rabbitmq-data
+  namespace: pulsefeed
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: api-uploads
+  namespace: pulsefeed
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: pulsefeed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: mysql-root-password
+            - name: MYSQL_DATABASE
+              value: PulseFeed
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping -h 127.0.0.1 -uroot -p${MYSQL_ROOT_PASSWORD} --silent
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping -h 127.0.0.1 -uroot -p${MYSQL_ROOT_PASSWORD} --silent
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: mysql-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: pulsefeed
+spec:
+  selector:
+    app: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: pulsefeed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 6379
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+          livenessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      volumes:
+        - name: redis-data
+          persistentVolumeClaim:
+            claimName: redis-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: pulsefeed
+spec:
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: pulsefeed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-management-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: rabbitmq-user
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: rabbitmq-password
+          volumeMounts:
+            - name: rabbitmq-data
+              mountPath: /var/lib/rabbitmq
+          readinessProbe:
+            exec:
+              command:
+                - rabbitmq-diagnostics
+                - -q
+                - ping
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+          livenessProbe:
+            exec:
+              command:
+                - rabbitmq-diagnostics
+                - -q
+                - ping
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      volumes:
+        - name: rabbitmq-data
+          persistentVolumeClaim:
+            claimName: rabbitmq-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: pulsefeed
+spec:
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: pulsefeed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: pulsefeed-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PULSEFEED_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: jwt-secret
+            - name: PULSEFEED_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: internal-token
+            - name: PULSEFEED_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: mysql-root-password
+            - name: PULSEFEED_RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: rabbitmq-url
+          volumeMounts:
+            - name: api-config
+              mountPath: /app/configs/config.yaml
+              subPath: api-config.yaml
+              readOnly: true
+            - name: api-uploads
+              mountPath: /app/uploads
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      volumes:
+        - name: api-config
+          configMap:
+            name: pulsefeed-config
+            items:
+              - key: api-config.yaml
+                path: api-config.yaml
+        - name: api-uploads
+          persistentVolumeClaim:
+            claimName: api-uploads
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: pulsefeed
+spec:
+  selector:
+    app: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: pulsefeed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: pulsefeed-api:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - ./pulsefeed-worker
+          env:
+            - name: PULSEFEED_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: jwt-secret
+            - name: PULSEFEED_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: internal-token
+            - name: PULSEFEED_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: mysql-root-password
+            - name: PULSEFEED_RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: pulsefeed-runtime-secrets
+                  key: rabbitmq-url
+          volumeMounts:
+            - name: api-config
+              mountPath: /app/configs/config.yaml
+              subPath: api-config.yaml
+              readOnly: true
+      volumes:
+        - name: api-config
+          configMap:
+            name: pulsefeed-config
+            items:
+              - key: api-config.yaml
+                path: api-config.yaml
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: pulsefeed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: pulsefeed-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: pulsefeed
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30080
