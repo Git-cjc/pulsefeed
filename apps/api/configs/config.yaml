@@ -1,0 +1,34 @@
+port: 8080
+recommendation:
+  embedding_model: "hash-ngram-v1"
+jwt:
+  secret: ""
+  access_ttl: "15m"
+
+internal:
+  token: ""
+
+database:
+  host: "localhost"
+  port: 3306
+  user: "root"
+  password: ""
+  name: "PulseFeed"
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+
+rabbitmq:
+  url: ""
+  interaction_exchange: "pulsefeed.interaction"
+  action_changed_queue: "pulsefeed.interaction.action_changed"
+  action_changed_routing: "interaction.action_changed"
+  video_exchange: "pulsefeed.video"
+  video_published_queue: "pulsefeed.video.published"
+  video_embedding_queue: "pulsefeed.video.embedding"
+  video_published_routing: "video.published"
+  exposure_exchange: "pulsefeed.exposure"
+  view_event_recorded_queue: "pulsefeed.exposure.view_event_recorded"
+  view_event_recorded_routing: "exposure.view_event_recorded"

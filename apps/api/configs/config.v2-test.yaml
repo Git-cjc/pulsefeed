@@ -1,0 +1,41 @@
+# 仅供 pulsefeed-v2-test Compose 项目使用，不要用于现有 V1 服务。
+port: 8080
+recommendation:
+  embedding_model: "bge-small-zh-v1.5"
+jwt:
+  secret: ""
+  access_ttl: "15m"
+
+internal:
+  token: ""
+
+database:
+  host: "mysql"
+  port: 3306
+  user: "root"
+  password: ""
+  name: "PulseFeedV2Test"
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+rabbitmq:
+  url: ""
+  interaction_exchange: "pulsefeed.interaction"
+  action_changed_queue: "pulsefeed.interaction.action_changed"
+  action_changed_routing: "interaction.action_changed"
+  video_exchange: "pulsefeed.video"
+  video_published_queue: "pulsefeed.video.published"
+  video_deleted_queue: "pulsefeed.video.deleted"
+  video_embedding_queue: "pulsefeed.video.embedding"
+  video_published_routing: "video.published"
+  video_deleted_routing: "video.deleted"
+  exposure_exchange: "pulsefeed.exposure"
+  view_event_recorded_queue: "pulsefeed.exposure.view_event_recorded"
+  view_event_recorded_routing: "exposure.view_event_recorded"
+  view_event_retry_queue: "pulsefeed.exposure.view_event_recorded.retry"
+  view_event_retry_routing: "exposure.view_event_recorded.retry"
+  view_event_dlq: "pulsefeed.exposure.view_event_recorded.dlq"
+  view_event_dlq_routing: "exposure.view_event_recorded.dlq"
