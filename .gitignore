@@ -1,0 +1,33 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Environment & Secrets
+.env
+apps/.env
+apps/.env.*
+!apps/.env.example
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+apps/api/bin/
+apps/api/uploads/
+
+# Node / Web
+node_modules/
+apps/web/node_modules/
+apps/web/dist/
+npm-debug.log*
+
+# Local perf & temp outputs
+/tmp/
+*.log
